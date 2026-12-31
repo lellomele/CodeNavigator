@@ -51,7 +51,7 @@ for component in ["scintilla", "lexilla"]:
     shutil.copy2(base / "third_party" / component / "License.txt", licenses / f"{component}.txt")
 shutil.copy2(base / "third_party/parsers/COPYING", licenses / "parsers-GPL.txt")
 shutil.copy2(base / "third_party/parsers/TCL-LICENSE.txt", licenses / "parsers-Tcl.txt")
-for name in ["LICENSE", "THIRD_PARTY.md", "README.md"]:
+for name in ["LICENSE", "THIRD_PARTY.md", "README.md", "README.en.md"]:
     shutil.copy2(base / name, dest / name)
 qt_licenses = prefix / "share/licenses/qt6-base"
 if qt_licenses.exists():

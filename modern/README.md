@@ -1,4 +1,8 @@
+[Italiano](README.md) | [English](README.en.md)
+
 # Code Navigator
+
+[Ultima release e download](https://github.com/lellomele/CodeNavigator/releases/latest)
 
 <img src="assets/source-navigator.png" width="72" alt="Icona Code Navigator">
 
@@ -6,7 +10,7 @@ Applicazione desktop per navigare, cercare e modificare i sorgenti di un progett
 
 ## Installazione
 
-Scaricare **CodeNavigator-0.5.1-windows-x64.zip** dalle [release](https://github.com/lellomele/CodeNavigator/releases/latest), estrarre tutta la cartella e avviare **CodeNavigator.exe**. Windows x64; parser e librerie sono inclusi, senza installazioni separate.
+Scaricare l’archivio **CodeNavigator-…-windows-x64.zip** dalle [release](https://github.com/lellomele/CodeNavigator/releases/latest), estrarre tutta la cartella e avviare **CodeNavigator.exe**. Windows x64; parser e librerie sono inclusi, senza installazioni separate.
 
 ## Uso
 
