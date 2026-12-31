@@ -1,0 +1,12 @@
+{
+  "name": "Grafite calda",
+  "background": "#282624",
+  "foreground": "#f3eadc",
+  "panel": "#3c3733",
+  "muted": "#c9bfb1",
+  "accent": "#edb779",
+  "keyword": "#e1b5ed",
+  "string": "#c2dc96",
+  "comment": "#acbfa9",
+  "number": "#ffc185"
+}

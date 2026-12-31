@@ -1,6 +1,7 @@
 #pragma once
 #include <QFileSystemModel>
 #include <QSet>
+#include <QIcon>
 #include <QSortFilterProxyModel>
 
 class ProjectFileFilter : public QSortFilterProxyModel {
@@ -17,6 +18,18 @@ class ProjectFileFilter : public QSortFilterProxyModel {
         endFilterChange(QSortFilterProxyModel::Direction::Rows);
     }
 
+    void setIcons(const QIcon &folder, const QIcon &document) {
+        folderIcon = folder;
+        documentIcon = document;
+    }
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override {
+        if (role == Qt::DecorationRole && index.column() == 0) {
+            auto files = qobject_cast<const QFileSystemModel *>(sourceModel());
+            if (files) return files->isDir(mapToSource(index)) ? folderIcon : documentIcon;
+        }
+        return QSortFilterProxyModel::data(index, role);
+    }
+
   protected:
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override {
         auto files = qobject_cast<const QFileSystemModel *>(sourceModel());
@@ -30,5 +43,6 @@ class ProjectFileFilter : public QSortFilterProxyModel {
     }
 
   private:
+    QIcon folderIcon, documentIcon;
     QSet<QString> excluded;
 };

@@ -14,13 +14,33 @@ Scaricare l’archivio **CodeNavigator-…-windows-x64.zip** dalle [release](htt
 
 ## Uso
 
-- **File → Apri progetto**: scegliere la radice e le estensioni da indicizzare. **Tipi di file** consente ordinamento ed esclusioni permanenti; **F5** aggiorna l'indice.
+- **File → Apri progetto**: scegliere la radice e le estensioni da indicizzare. **Tipi di file** consente ordinamento ed esclusioni permanenti; **F5** aggiorna i file modificati. **Ricostruisci indice** rianalizza tutti i file selezionati.
 - Selezionare una cartella nel pannello **Progetto** limita tutte le ricerche a quella cartella e alle sottocartelle. Se si seleziona un file, si usa la sua cartella. **Intero progetto** ripristina la radice.
 - Cercare contenuti, simboli o nomi dei file con testo, wildcard e regex; disponibili parole intere, distinzione maiuscole/minuscole e filtro percorso. Un clic mostra l'anteprima, un doppio clic apre l'editor. **Apri cartella** apre il gestore file.
 - Espandere **Mostra opzioni di sostituzione**, spuntare i file e controllare l'anteprima prima di applicare. **Strumenti → Ripristina sostituzione** recupera gli originali.
 - **Strumenti → Riferimenti incrociati** cerca chiamate, dichiarazioni, letture, scritture, ereditarietà e dipendenze. Disponibile anche dal menu contestuale dell'editor.
 - **File → Stampa corrispondenze** stampa le corrispondenze nei file selezionati o esporta un PDF.
-- **Preferenze** gestisce lingua, editor esterno, riapertura dell'ultimo progetto e sette temi personalizzabili, inclusi i chiari attenuati lino, salvia e nebbia.
+- **Ctrl+T** apre Simboli. **Ctrl+Shift+F** attiva la ricerca. **Ctrl+Shift+E** espande o ripristina l’editor. Per riaprire un pannello nascosto usare **Visualizza**.
+- Scegliere **Ardesia**, **Lino**, **Salvia** o **Grafite calda** nella barra degli strumenti. **Ctrl+Shift+L** alterna giorno e notte. **Preferenze** gestisce colori, lingua, editor esterno e riapertura dell’ultimo progetto.
+
+
+## Interfaccia
+
+**Ardesia**
+
+![Ardesia](modern/assets/themes/Ardesia.png)
+
+**Lino**
+
+![Lino](modern/assets/themes/Lino.png)
+
+**Salvia**
+
+![Salvia](modern/assets/themes/Salvia.png)
+
+**Grafite-calda**
+
+![Grafite-calda](modern/assets/themes/Grafite-calda.png)
 
 ## Limiti
 

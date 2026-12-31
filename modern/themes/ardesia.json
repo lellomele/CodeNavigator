@@ -1,0 +1,12 @@
+{
+  "name": "Ardesia",
+  "background": "#202f43",
+  "foreground": "#eff4fb",
+  "panel": "#31445b",
+  "muted": "#bacbde",
+  "accent": "#79dce2",
+  "keyword": "#f6b3db",
+  "string": "#ffd27a",
+  "comment": "#a0c6b7",
+  "number": "#9edcff"
+}

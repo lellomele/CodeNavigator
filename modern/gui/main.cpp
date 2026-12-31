@@ -80,10 +80,6 @@ int main(int argc, char **argv) {
     QTranslator translations;
     if (translations.load(QCoreApplication::applicationDirPath() + QStringLiteral("/translations/qtbase_%1.qm").arg(uiLanguage())))
         app.installTranslator(&translations);
-    if (theme >= 0 && theme < 4)
-        QSettings().setValue(
-            QStringLiteral("theme-v2"),
-            QJsonDocument(Theme::presets()[theme].json()).toJson(QJsonDocument::Compact));
     auto logDir = storageRoot() + QStringLiteral("/logs");
     QDir().mkpath(logDir);
     diagnosticFile.setFileName(

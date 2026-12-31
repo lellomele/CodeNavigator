@@ -1,0 +1,12 @@
+{
+  "name": "Salvia",
+  "background": "#d6e0d5",
+  "foreground": "#26322c",
+  "panel": "#c1cec3",
+  "muted": "#404f46",
+  "accent": "#1f5656",
+  "keyword": "#633d76",
+  "string": "#763d1f",
+  "comment": "#365942",
+  "number": "#1d5373"
+}

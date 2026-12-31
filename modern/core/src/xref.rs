@@ -113,8 +113,8 @@ fn keywords(s: &str) -> bool {
             | "extern"
     )
 }
-pub fn analyze(text: &str, extension: &str) -> Result<Vec<Edge>> {
-    if !matches!(
+pub fn supported(extension: &str) -> bool {
+    matches!(
         extension,
         "c" | "h"
             | "cpp"
@@ -132,7 +132,11 @@ pub fn analyze(text: &str, extension: &str) -> Result<Vec<Edge>> {
             | "pyw"
             | "rs"
             | "php"
-    ) {
+    )
+}
+
+pub fn analyze(text: &str, extension: &str) -> Result<Vec<Edge>> {
+    if !supported(extension) {
         return Ok(Vec::new());
     }
     let started = std::time::Instant::now();
@@ -446,8 +450,21 @@ pub fn query(
     } else {
         "target"
     };
-    let mut q=c.prepare(&format!("SELECT x.path,x.source,x.target,x.kind,x.line,x.col,f.status FROM xrefs x JOIN files f ON f.path=x.path WHERE (?1='' OR x.{column}=?1 OR (x.kind='depends' AND ?2='outgoing' AND x.path=?1)) AND (?3='all' OR x.kind=?3) AND (?4='' OR substr(x.path,1,length(?4)+1)=?4||'/') ORDER BY x.path,x.line"))?;
-    let mut rows = q.query(params![subject, direction, relation, directory])?;
+    // Keep exact-name lookups indexable even on projects with many unrelated references.
+    let by_name = if subject.is_empty() {
+        "?1=''"
+    } else if column == "source" {
+        "(x.source=?1 OR (x.kind='depends' AND x.path=?1))"
+    } else {
+        "x.target=?1"
+    };
+    let mut q = c.prepare(&format!(
+        "SELECT x.path,x.source,x.target,x.kind,x.line,x.col,f.status
+         FROM xrefs x JOIN files f ON f.path=x.path
+         WHERE {by_name} AND (?2='all' OR x.kind=?2)
+         AND (?3='' OR substr(x.path,1,length(?3)+1)=?3||'/') ORDER BY x.path,x.line"
+    ))?;
+    let mut rows = q.query(params![subject, relation, directory])?;
     let mut results = Vec::new();
     let start = std::time::Instant::now();
     let mut truncated = false;
@@ -517,109 +534,4 @@ mod tests {
         assert!(e.iter().any(|e| e.source == "c" && e.target == "d"));
         assert!(!e.iter().any(|e| e.target == "fake"));
     }
-}
-
-/// Parse one snapshot in a bounded child process; a crash cannot corrupt the parent index.
-pub fn run(
-    text: &str,
-    extension: &str,
-    work: &std::path::Path,
-    timeout_ms: u64,
-    flag: &std::sync::atomic::AtomicBool,
-    cancel: &Option<std::path::PathBuf>,
-) -> Result<Vec<Edge>> {
-    use std::{
-        fs,
-        process::{Command, Stdio},
-        time::{Duration, Instant},
-    };
-    if !matches!(
-        extension,
-        "c" | "h"
-            | "cpp"
-            | "hpp"
-            | "cc"
-            | "cxx"
-            | "hxx"
-            | "java"
-            | "cs"
-            | "js"
-            | "jsx"
-            | "ts"
-            | "tsx"
-            | "py"
-            | "pyw"
-            | "rs"
-            | "php"
-    ) {
-        return Ok(Vec::new());
-    }
-    fs::create_dir_all(work)?;
-    let input = work.join("xref-input.txt");
-    let output = work.join("xref-output.json");
-    let error = work.join("xref-error.txt");
-    fs::write(&input, text)?;
-    let mut command = Command::new(std::env::current_exe()?);
-    command
-        .args(["xref-worker", "--input"])
-        .arg(&input)
-        .args(["--extension", extension])
-        .stdin(Stdio::null())
-        .stdout(fs::File::create(&output)?)
-        .stderr(fs::File::create(&error)?);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let mut child = command.spawn()?;
-    #[cfg(windows)]
-    let job = match crate::parser::Job::assign(&child) {
-        Ok(job) => job,
-        Err(e) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(e);
-        }
-    };
-    let start = Instant::now();
-    let result = (|| -> Result<Vec<Edge>> {
-        loop {
-            anyhow::ensure!(
-                !crate::parser::canceled(flag, cancel),
-                "Cross-reference analysis canceled"
-            );
-            anyhow::ensure!(
-                start.elapsed() < Duration::from_millis(timeout_ms),
-                "Cross-reference parser timeout"
-            );
-            anyhow::ensure!(
-                fs::metadata(&output)?.len() <= 32 * 1024 * 1024
-                    && fs::metadata(&error)?.len() <= 1024 * 1024,
-                "Cross-reference output limit exceeded"
-            );
-            if let Some(status) = child.try_wait()? {
-                anyhow::ensure!(
-                    status.success(),
-                    "Cross-reference parser failed: {}",
-                    String::from_utf8_lossy(&fs::read(&error)?)
-                );
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let bytes = fs::read(&output)?;
-        anyhow::ensure!(
-            bytes.len() <= 32 * 1024 * 1024,
-            "Cross-reference output limit exceeded"
-        );
-        Ok(serde_json::from_slice(&bytes)?)
-    })();
-    #[cfg(windows)]
-    drop(job);
-    if result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    result
 }

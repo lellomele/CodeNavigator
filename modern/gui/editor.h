@@ -6,12 +6,15 @@ class Editor : public ScintillaEditBase {
     Q_OBJECT
   public:
     explicit Editor(QWidget *parent = nullptr);
-    bool load(const QString &path, QString &error);
+    bool load(const QString &path, QString &error, bool reusePreview = false);
+    void clearPreview();
     bool save(QString &error, bool allowExternalChange = false);
     bool saveCopy(const QString &path, QString &error);
     QByteArray bytes() const;
     QString path() const { return filePath; }
     bool dirty() const;
+    quint64 revision() const { return documentRevision; }
+    QString encoding() const { return QString::fromLatin1(codecName); }
     QString wordAtPosition(sptr_t position) const;
     void applyTheme(const Theme &);
     void goTo(int line, int byteColumn = 0);
@@ -19,6 +22,7 @@ class Editor : public ScintillaEditBase {
     bool hasDraft() const;
     bool restoreDraft(QString &error);
     void discardDraft();
+
   protected:
     void contextMenuEvent(QContextMenuEvent *) override;
   signals:
@@ -30,5 +34,7 @@ class Editor : public ScintillaEditBase {
     QByteArray originalHash;
     QByteArray bomPrefix, codecName = "UTF-8";
     bool readOnlyEncoding = false;
+    bool draftPending = false;
+    quint64 documentRevision = 0;
     QString draftPath() const;
 };

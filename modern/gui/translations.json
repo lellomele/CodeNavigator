@@ -1208,5 +1208,80 @@
     "en": "Mist day",
     "fr": "Jour brume",
     "de": "Nebel hell"
+  },
+  "Risposta del motore non valida": {
+    "en": "Invalid engine response",
+    "fr": "Réponse du moteur incorrecte",
+    "de": "Ungültige Antwort der Engine"
+  },
+  "Impossibile leggere il file": {
+    "en": "Cannot read file",
+    "fr": "Lecture du fichier impossible",
+    "de": "Datei kann nicht gelesen werden"
+  },
+  "Ricostruisci indice": {
+    "en": "Rebuild index",
+    "fr": "Reconstruire l’index",
+    "de": "Index neu erstellen"
+  },
+  "Cerca nel codice": {
+    "en": "Search code",
+    "fr": "Rechercher dans le code",
+    "de": "Im Code suchen"
+  },
+  "Vai al simbolo": {
+    "en": "Go to symbol",
+    "fr": "Aller au symbole",
+    "de": "Gehe zu Symbol"
+  },
+  "Progetto": {
+    "en": "Project",
+    "fr": "Projet",
+    "de": "Projekt"
+  },
+  "Filtra simboli…": {
+    "en": "Filter symbols…",
+    "fr": "Filtrer les symboles…",
+    "de": "Symbole filtern…"
+  },
+  "Risultati": {
+    "en": "Results",
+    "fr": "Résultats",
+    "de": "Ergebnisse"
+  },
+  "Riferimenti": {
+    "en": "References",
+    "fr": "Références",
+    "de": "Verweise"
+  },
+  "Cerca": {
+    "en": "Search",
+    "fr": "Rechercher",
+    "de": "Suchen"
+  },
+  "Corrispondenza": {
+    "en": "Match",
+    "fr": "Correspondance",
+    "de": "Treffer"
+  },
+  "Ardesia": {
+    "en": "Slate",
+    "fr": "Ardoise",
+    "de": "Schiefer"
+  },
+  "Lino": {
+    "en": "Linen",
+    "fr": "Lin",
+    "de": "Leinen"
+  },
+  "Salvia": {
+    "en": "Sage",
+    "fr": "Sauge",
+    "de": "Salbei"
+  },
+  "Grafite calda": {
+    "en": "Warm graphite",
+    "fr": "Graphite chaud",
+    "de": "Warmes Graphit"
   }
 }

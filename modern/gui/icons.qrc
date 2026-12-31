@@ -1,1 +1,5 @@
-<RCC><qresource prefix="/icons"><file>check-dark.xpm</file><file>check-light.xpm</file><file alias="source-navigator.png">../assets/source-navigator.png</file><file>arrow-light.xpm</file><file>arrow-dark.xpm</file><file>translations.json</file></qresource></RCC>
+<RCC><qresource prefix="/icons"><file>check-dark.xpm</file><file>check-light.xpm</file><file alias="source-navigator.png">../assets/source-navigator.png</file><file>arrow-light.xpm</file><file>arrow-dark.xpm</file><file>translations.json</file>
+    <file alias="ardesia.json">../themes/ardesia.json</file>
+    <file alias="lino.json">../themes/lino.json</file>
+    <file alias="salvia.json">../themes/salvia.json</file>
+    <file alias="grafite-calda.json">../themes/grafite-calda.json</file></qresource></RCC>

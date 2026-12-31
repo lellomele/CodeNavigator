@@ -214,10 +214,18 @@ pub fn source_text(
     let paths = crate::search::matcher(if path.is_empty() { "*" } else { path }, "glob", false)?;
     let root: String = c.query_row("SELECT value FROM meta WHERE key='root'", [], |r| r.get(0))?;
     let root = fs::canonicalize(PathBuf::from(root))?;
-    let mut q = c.prepare(
-        "SELECT path FROM files WHERE (?1='' OR substr(path,1,length(?1)+1)=?1||'/') ORDER BY path",
-    )?;
-    let mut rows = q.query([directory])?;
+    // BINARY collation: '/' immediately precedes '0'. This interval covers exactly
+    // the subtree, including literal wildcard characters in directory names.
+    let mut q = c.prepare(if directory.is_empty() {
+        "SELECT path FROM files ORDER BY path"
+    } else {
+        "SELECT path FROM files WHERE path>=?1 AND path<?2 ORDER BY path"
+    })?;
+    let mut rows = if directory.is_empty() {
+        q.query([])?
+    } else {
+        q.query([format!("{directory}/"), format!("{directory}0")])?
+    };
     let mut found = Vec::new();
     let mut errors = Vec::new();
     let mut skipped = 0;
@@ -231,7 +239,7 @@ pub fn source_text(
                 break;
             }
             let file: String = row.get(0)?;
-            if !paths.is_match(&file) {
+            if !path.is_empty() && path != "*" && !paths.is_match(&file) {
                 continue;
             }
             let data = (|| -> Result<String> {
@@ -268,13 +276,22 @@ pub fn source_text(
                     truncated = true;
                     break 'files;
                 }
+                let mut excerpt = "";
+                let mut origin = 0;
                 for hit in matcher.find_iter(text) {
                     if found.len() == limit {
                         truncated = true;
                         break 'files;
                     }
-                    let excerpt: String = text.chars().take(500).collect();
-                    found.push(json!({"name":excerpt,"qualified":excerpt,"path":file,"line":line+1,"column":hit.start(),"length":hit.len(),"kind":"text","scope":"","detail":excerpt,"status":"ready"}));
+                    // Keep the original byte offset for navigation and a separate offset
+                    // into the visible excerpt for very long lines.
+                    if excerpt.is_empty() || hit.end() > origin + excerpt.len() {
+                        origin = text.ceil_char_boundary(hit.start().saturating_sub(140));
+                        let tail = &text[origin..];
+                        let end = tail.char_indices().nth(500).map_or(tail.len(), |(n, _)| n);
+                        excerpt = &tail[..end];
+                    }
+                    found.push(json!({"name":excerpt,"qualified":excerpt,"path":file,"line":line+1,"column":hit.start(),"excerpt_column":hit.start()-origin,"length":hit.len(),"kind":"text","scope":"","detail":excerpt,"status":"ready"}));
                 }
             }
         }

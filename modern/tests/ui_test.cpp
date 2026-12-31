@@ -70,10 +70,16 @@ class UiTest : public QObject {
             auto toggle=w.findChild<QToolButton *>(QStringLiteral("replaceToggle"));
             auto area=w.findChild<QWidget *>(QStringLiteral("replaceArea"));
             QVERIFY(toggle && area && !area->isVisible());
+            w.resize(1080,680);
+            QTest::qWait(50);
+            auto combo=w.findChild<QComboBox *>(QStringLiteral("themes"));
+            QVERIFY(combo->isVisible());
+            QVERIFY(w.findChild<QPushButton *>(QStringLiteral("goToSymbol"))->isVisible());
             toggle->click();QVERIFY(area->isVisible());
+            QVERIFY(w.findChild<QTreeWidget *>(QStringLiteral("searchResults"))->height()>60);
             toggle->click();QVERIFY(!area->isVisible());
             auto out=qEnvironmentVariable("SN_SCREENSHOT_DIR");
-            if(!out.isEmpty()) {QDir().mkpath(out);w.grab().save(out+QStringLiteral("/language-%1.png").arg(languages[i]));}
+            if(!out.isEmpty()) {QDir().mkpath(out);w.grab().save(out+QStringLiteral("/compact-%1.png").arg(languages[i]));}
         }
         setUiLanguage(QStringLiteral("it"));
     }
@@ -349,7 +355,7 @@ class UiTest : public QObject {
         results->setCurrentItem(results->topLevelItem(0));
         QVERIFY(preview->bytes().isEmpty());
         scope->setCurrentIndex(0);
-        QVERIFY(!folderButton->isVisible());
+        QVERIFY(folderButton->isVisible() && !folderButton->isEnabled());
         QVERIFY(window.findChild<QToolButton *>(QStringLiteral("replaceToggle"))->isVisible());
         QVERIFY(window.findChild<QCheckBox *>(QStringLiteral("wholeWords"))->isEnabled());
         QCOMPARE(mode->currentData().toString(), QStringLiteral("literal"));
@@ -439,39 +445,35 @@ class UiTest : public QObject {
         search->setText(QStringLiteral("alpha"));
         QTest::qWait(400);
         QTRY_COMPARE(results->topLevelItemCount(), 0);
-        bool filterChecked=false;
-        QTimer::singleShot(0,&w,[&]{
-            auto dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());QVERIFY(dialog);
-            QTimer::singleShot(5000,dialog,&QDialog::reject);
-            QCOMPARE(dialog->findChild<QLineEdit *>(QStringLiteral("xrefPathFilter"))->text(),QStringLiteral("nested folder/*"));
-            dialog->findChild<QLineEdit *>(QStringLiteral("xrefPathFilter"))->setText(QStringLiteral("*"));
-            dialog->findChild<QLineEdit *>(QStringLiteral("xrefSubject"))->setText(QStringLiteral("alpha"));
-            dialog->findChild<QPushButton *>(QStringLiteral("xrefSearch"))->click();
-            QTRY_COMPARE_WITH_TIMEOUT(dialog->findChild<QLabel *>(QStringLiteral("xrefStatus"))->text(), QStringLiteral("0 riferimenti"), 4000);
-            QCOMPARE(dialog->findChild<QTreeWidget *>(QStringLiteral("xrefResults"))->topLevelItemCount(), 0);
-            filterChecked=true;dialog->reject();
-        });
-        w.findChild<QAction *>(QStringLiteral("crossReferences"))->trigger();QVERIFY(filterChecked);
-        projectTree->setCurrentIndex(proxy->mapFromSource(model->index(a)));
-        bool xrefsShown = false;
-        QTimer::singleShot(0, &w, [&] {
-            auto dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
-            QVERIFY(dialog);
-            QTimer::singleShot(10000,dialog,&QDialog::reject);
-            auto subject=dialog->findChild<QLineEdit *>(QStringLiteral("xrefSubject"));
-            auto list=dialog->findChild<QTreeWidget *>(QStringLiteral("xrefResults"));
-            QVERIFY(subject && list);
-            QCOMPARE(dialog->findChild<QLineEdit *>(QStringLiteral("xrefPathFilter"))->text(),QStringLiteral("*"));
-            subject->setText(QStringLiteral("alpha"));
-            dialog->findChild<QPushButton *>(QStringLiteral("xrefSearch"))->click();
-            QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItemCount()>0,8000);
-            xrefsShown=true;
-            auto imageDir=qEnvironmentVariable("SN_SCREENSHOT_DIR");
-            if(!imageDir.isEmpty()) dialog->grab().save(imageDir+QStringLiteral("/cross-references.png"));
-            dialog->accept();
-        });
         w.findChild<QAction *>(QStringLiteral("crossReferences"))->trigger();
-        QVERIFY(xrefsShown);
+        auto tools = w.findChild<QTabWidget *>(QStringLiteral("toolTabs"));
+        auto project = w.findChild<QTabWidget *>(QStringLiteral("projectTabs"));
+        QCOMPARE(tools->currentIndex(),1);
+        auto filter = w.findChild<QLineEdit *>(QStringLiteral("xrefPathFilter"));
+        QCOMPARE(filter->text(),QStringLiteral("nested folder/*"));
+        filter->setText(QStringLiteral("*"));
+        auto subject = w.findChild<QLineEdit *>(QStringLiteral("xrefSubject"));
+        auto list = w.findChild<QTreeWidget *>(QStringLiteral("xrefResults"));
+        subject->setText(QStringLiteral("alpha"));
+        w.findChild<QPushButton *>(QStringLiteral("xrefSearch"))->click();
+        QTRY_COMPARE_WITH_TIMEOUT(w.findChild<QLabel *>(QStringLiteral("xrefStatus"))->text(), QStringLiteral("0 riferimenti"), 4000);
+        QCOMPARE(list->topLevelItemCount(),0);
+        projectTree->setCurrentIndex(proxy->mapFromSource(model->index(a)));
+        QCOMPARE(filter->text(),QStringLiteral("*"));
+        w.findChild<QPushButton *>(QStringLiteral("xrefSearch"))->click();
+        QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItemCount()>0,8000);
+        const auto captures = qEnvironmentVariable("SN_SCREENSHOT_DIR");
+        if(!captures.isEmpty()) w.grab().save(captures+QStringLiteral("/cross-references.png"));
+        w.findChild<QPushButton *>(QStringLiteral("goToSymbol"))->click();
+        QCOMPARE(project->currentIndex(),1);
+        auto symbolList = w.findChild<QTreeWidget *>(QStringLiteral("symbolList"));
+        auto symbolFilter = w.findChild<QLineEdit *>(QStringLiteral("symbolFilter"));
+        symbolFilter->setText(QStringLiteral("ProbeName"));
+        QTRY_VERIFY_WITH_TIMEOUT(symbolList->topLevelItemCount()>0,8000);
+        QVERIFY(symbolList->topLevelItem(0)->text(0).contains(QStringLiteral("ProbeName")));
+        project->setCurrentIndex(0);
+        w.findChild<QPushButton *>(QStringLiteral("findCode"))->click();
+        QCOMPARE(tools->currentIndex(),0);
         QTRY_COMPARE_WITH_TIMEOUT(results->topLevelItemCount(), 2, 10000);
         bool printShown=false;
         QTimer printWatcher;printWatcher.setInterval(20);
@@ -491,15 +493,20 @@ class UiTest : public QObject {
         auto splitter = w.findChild<QSplitter *>(QStringLiteral("workspaceSplitter"));
         auto expand = w.findChild<QPushButton *>(QStringLiteral("expandEditor"));
         QVERIFY(splitter && expand);
-        const int originalWidth = splitter->widget(2)->width();
+        auto vertical = w.findChild<QSplitter *>(QStringLiteral("editorResultsSplitter"));
+        QCOMPARE(splitter->orientation(), Qt::Horizontal);
+        QCOMPARE(vertical->orientation(), Qt::Vertical);
+        QCOMPARE(splitter->count(),2);
+        QCOMPARE(vertical->count(),2);
+        const auto oldSize = vertical->widget(0)->size();
         expand->click();
         QTest::qWait(50);
-        QVERIFY(splitter->widget(0)->isHidden());
-        QVERIFY(splitter->widget(1)->isHidden());
-        QVERIFY(splitter->widget(2)->width() > originalWidth);
+        QVERIFY(project->isHidden() && tools->isHidden());
+        QVERIFY(vertical->widget(0)->width() > oldSize.width());
+        QVERIFY(vertical->widget(0)->height() > oldSize.height());
         expand->click();
-        QVERIFY(!splitter->widget(0)->isHidden());
-        QVERIFY(!splitter->widget(1)->isHidden());
+        QTRY_VERIFY(project->isVisible() && tools->isVisible());
+        QTRY_COMPARE(vertical->widget(0)->size(),oldSize);
         auto item = results->topLevelItem(0);
         QCOMPARE(item->checkState(0), Qt::Unchecked);
         item->setCheckState(0, Qt::Checked);
@@ -512,12 +519,6 @@ class UiTest : public QObject {
         auto imageDir = qEnvironmentVariable("SN_SCREENSHOT_DIR");
         if (!imageDir.isEmpty()) {
             QDir().mkpath(imageDir);
-            w.setTheme(3);
-            QTest::qWait(200);
-            QVERIFY(w.grab().save(imageDir + QStringLiteral("/notte.png")));
-            w.setTheme(0);
-            QTest::qWait(200);
-            QVERIFY(w.grab().save(imageDir + QStringLiteral("/giorno.png")));
             for (int theme = 0; theme < Theme::presets().size(); ++theme) {
                 w.setTheme(theme);
                 auto combo = w.findChild<QComboBox *>(QStringLiteral("themes"));
@@ -526,7 +527,8 @@ class UiTest : public QObject {
                 QTest::qWait(80);
                 QVERIFY(combo->view()->window()->grab().save(imageDir + QStringLiteral("/popup-%1.png").arg(theme)));
                 combo->hidePopup();
-                if (theme >= 4) QVERIFY(w.grab().save(imageDir + QStringLiteral("/soft-day-%1.png").arg(theme)));
+                QTest::qWait(60);
+                QVERIFY(w.grab().save(imageDir + QStringLiteral("/layout-%1.png").arg(theme)));
             }
             w.setTheme(3);
         }
@@ -566,7 +568,202 @@ class UiTest : public QObject {
         w.close();
         qunsetenv("SN_DATA_DIR");
     }
+    void ardesiaWorkspaceAndThemeSwitching() {
+        QTemporaryDir d;
+        qputenv("SN_DATA_DIR", d.filePath(QStringLiteral("profile")).toUtf8());
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,d.filePath(QStringLiteral("settings")));
+        const QString root=d.filePath(QStringLiteral("Atlas"));
+        QDir dir(root);
+        for (const auto &folder:{"include","src/app","src/core","src/services","src/ui","src/utils","tests","resources"})
+            QVERIFY(dir.mkpath(QString::fromLatin1(folder)));
+        auto write=[&](const QString &name,const QByteArray &text) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(text),text.size());
+        };
+        write(QStringLiteral("CMakeLists.txt"),"project(Atlas)\n");
+        write(QStringLiteral("README.md"),"# Atlas\n");
+        write(QStringLiteral("src/services/UserService.cpp"),R"(#include "UserService.h"
+#include <stdexcept>
+#include <utility>
+
+namespace atlas::services {
+
+UserService::UserService(UserRepository* repo)
+    : m_repo(repo)
+{
+    if (!m_repo) {
+        throw std::invalid_argument("Repository non disponibile");
+    }
+}
+
+std::optional<User> UserService::loadUser(int id)
+{
+    // Il repository verifica i dati prima di creare il profilo.
+    if (id <= 0) return std::nullopt;
+    return m_repo->findById(id);
+}
+
+bool UserService::exists(int id) const
+{
+    return m_repo->contains(id);
+}
+
+} // namespace atlas::services
+)");
+        write(QStringLiteral("src/services/UserService.h"),"#pragma once\nclass UserService {\npublic:\n    std::optional<User> loadUser(int id);\n};\n");
+        write(QStringLiteral("src/services/AuthService.cpp"),"void login(int id) {\n    auto user = service.loadUser(id);\n    if (!user) return;\n}\n");
+        write(QStringLiteral("src/services/OrderService.cpp"),"void order(int userId) {\n    auto customer = users.loadUser(userId);\n}\n");
+        write(QStringLiteral("src/services/ProfileService.cpp"),"void profile(int id) {\n    auto profile = service.loadUser(id);\n}\n");
+        for (const auto &file:{"DataService.h","DataService.cpp","UserRepository.h","UserRepository.cpp","AuthService.h","OrderService.h"})
+            write(QStringLiteral("src/services/")+QString::fromLatin1(file),"// Atlas\n");
+        Window w;
+        w.resize(1540,960);
+        w.show();
+        QTimer dialogs;
+        connect(&dialogs,&QTimer::timeout,&w,[]{
+            if (auto dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                dialog && dialog->findChild<QTreeWidget *>(QStringLiteral("fileTypeList"))) dialog->accept();
+        });
+        dialogs.start(20);
+        w.openProject(root);
+        auto pattern=w.findChild<QLineEdit *>(QStringLiteral("searchPattern"));
+        auto hits=w.findChild<QTreeWidget *>(QStringLiteral("searchResults"));
+        pattern->setText(QStringLiteral("loadUser"));
+        QTRY_COMPARE_WITH_TIMEOUT(hits->topLevelItemCount(),5,15000);
+        dialogs.stop();
+        auto tree=w.findChild<QTreeView *>(QStringLiteral("projectTree"));
+        auto proxy=qobject_cast<QSortFilterProxyModel *>(tree->model());
+        auto fs=qobject_cast<QFileSystemModel *>(proxy->sourceModel());
+        for(const auto &folder : {QStringLiteral("src"),QStringLiteral("src/services")}) {
+            QTRY_VERIFY(proxy->mapFromSource(fs->index(dir.filePath(folder))).isValid());
+            tree->expand(proxy->mapFromSource(fs->index(dir.filePath(folder))));
+        }
+        tree->setCurrentIndex(proxy->mapFromSource(fs->index(dir.filePath(QStringLiteral("src/services")))));
+        QTRY_COMPARE_WITH_TIMEOUT(hits->topLevelItemCount(),5,10000);
+        auto selectAll=w.findChild<QCheckBox *>(QStringLiteral("selectAllMatches"));
+        selectAll->click();
+        for(int i=0;i<5;++i) QCOMPARE(hits->topLevelItem(i)->checkState(0),Qt::Checked);
+        hits->topLevelItem(0)->setCheckState(0,Qt::Unchecked);
+        QVERIFY(!selectAll->isChecked());
+        selectAll->click();
+        QVERIFY(selectAll->isChecked());
+        w.openFile(dir.filePath(QStringLiteral("src/services/UserService.h")));
+        w.openFile(dir.filePath(QStringLiteral("src/services/AuthService.cpp")));
+        auto preview=w.findChild<Editor *>(QStringLiteral("previewEditor"));
+        for(int i=0;i<5;++i)
+            if(hits->topLevelItem(i)->text(0).contains(QStringLiteral("UserService.cpp")))
+                hits->setCurrentItem(hits->topLevelItem(i)->child(0));
+        QVERIFY(preview->path().endsWith(QStringLiteral("UserService.cpp")));
+        QCOMPARE(preview->send(SCI_LINEFROMPOSITION,preview->send(SCI_GETCURRENTPOS)),14);
+        const auto revision=preview->revision();
+        const auto before=preview->bytes();
+        const auto out=qEnvironmentVariable("SN_SCREENSHOT_DIR");
+        auto tabs=w.findChild<QTabWidget *>(QStringLiteral("editorTabs"));
+        auto tools=w.findChild<QTabWidget *>(QStringLiteral("toolTabs"));
+        auto project=w.findChild<QTabWidget *>(QStringLiteral("projectTabs"));
+        const auto layout=tabs->geometry();
+        const QStringList files{QStringLiteral("Ardesia"),QStringLiteral("Lino"),QStringLiteral("Salvia"),QStringLiteral("Grafite-calda")};
+        tree->setFocus();
+        for (int i=0;i<4;++i) {
+            w.setTheme(i);
+            QTest::qWait(70);
+            QCOMPARE(tabs->geometry(),layout);
+            QCOMPARE(tabs->count(),3);
+            QCOMPARE(preview->bytes(),before);
+            QCOMPARE(preview->revision(),revision);
+            QCOMPARE(hits->topLevelItemCount(),5);
+            QCOMPARE(hits->topLevelItem(1)->checkState(0),Qt::Checked);
+            if(!out.isEmpty()) {
+                QDir().mkpath(out);
+                QVERIFY(w.grab().save(out+QStringLiteral("/")+files[i]+QStringLiteral(".png")));
+            }
+        }
+        auto dayNight = w.findChild<QAction *>(QStringLiteral("toggleDayNight"));
+        auto combo = w.findChild<QComboBox *>(QStringLiteral("themes"));
+        dayNight->trigger();
+        QCOMPARE(combo->currentIndex(),2);
+        dayNight->trigger();
+        QCOMPARE(combo->currentIndex(),3);
+        w.findChild<QPushButton *>(QStringLiteral("expandPanel2"))->click();
+        QVERIFY(tabs->isHidden() && project->isHidden());
+        hits->setCurrentItem(hits->currentItem()->parent());
+        QVERIFY(tabs->isVisible() && project->isVisible() && tools->isVisible());
+        QCOMPARE(preview->revision(),revision);
+        // Same byte length, different contents. Cached preview must not mask external edits.
+        write(QStringLiteral("src/services/UserService.cpp"),QByteArray(before).replace("findById","findUser"));
+        hits->setCurrentItem(hits->currentItem()->child(0));
+        QVERIFY(preview->revision()>revision);
+        QVERIFY(preview->bytes().contains("findUser"));
+        w.findChild<QPushButton *>(QStringLiteral("rebuildIndex"))->click();
+        QVERIFY(tabs->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(!w.findChild<QProgressBar *>()->isVisible(),15000);
+        QTRY_VERIFY_WITH_TIMEOUT(!selectAll->isChecked(),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(hits->topLevelItemCount(),5,10000);
+        qunsetenv("SN_DATA_DIR");
+    }
+    void queryCancellationAndInvalidResponse() {
+        Query query;
+        const auto engine=QCoreApplication::applicationDirPath()+QStringLiteral("/sn-index.exe");
+        int stale=0, completed=0;
+        QString message;
+        auto staleResult = [&](const QJsonObject &, const QString &) { ++stale; };
+        auto capture = [&](const QJsonObject &, const QString &error) { ++completed; message=error; };
+        for(int i=0;i<6;++i) query.start(engine,{QStringLiteral("--help")},staleResult);
+        query.cancel();
+        query.start(engine,{QStringLiteral("--help")},capture);
+        QTRY_COMPARE_WITH_TIMEOUT(completed,1,5000);
+        QVERIFY(!message.isEmpty());
+        QVERIFY(!query.busy());
+        QCOMPARE(stale,0);
+        query.start(engine+QStringLiteral(".missing"),{},capture);
+        QTRY_COMPARE_WITH_TIMEOUT(completed,2,5000);
+        QVERIFY(!message.isEmpty());
+        QVERIFY(!query.busy());
+        QCOMPARE(stale,0);
+        query.start(engine,{QStringLiteral("--help")},staleResult);
+    }
+
+    void rejectedReloadKeepsFileIdentityAndEncoding() {
+        QTemporaryDir d;
+        const auto source = d.filePath(QStringLiteral("real.cpp"));
+        QFile good(source), invalid(d.filePath(QStringLiteral("bad.dat")));
+        QVERIFY(good.open(QIODevice::WriteOnly));
+        good.write("\xef\xbb\xbfint value;\r\n");
+        good.close();
+        QVERIFY(invalid.open(QIODevice::WriteOnly));
+        invalid.write(QByteArray("bad\0content",11));
+        invalid.close();
+        Editor editor;
+        QString error;
+        QVERIFY(editor.load(source,error));
+        editor.sends(SCI_APPENDTEXT,4,"// x");
+        const auto before=editor.bytes();
+        QVERIFY(!editor.load(invalid.fileName(),error));
+        QCOMPARE(editor.path(),QFileInfo(source).canonicalFilePath());
+        QCOMPARE(editor.bytes(),before);
+        QVERIFY(editor.dirty());
+        QVERIFY(editor.save(error));
+        QVERIFY(good.open(QIODevice::ReadOnly));
+        QCOMPARE(good.readAll(),QByteArray("\xef\xbb\xbf")+before);
+        QVERIFY(invalid.open(QIODevice::ReadOnly));
+        QCOMPARE(invalid.readAll(),QByteArray("bad\0content",11));
+        editor.goTo(-200,-1);
+        QCOMPARE(editor.send(SCI_GETCURRENTPOS),0);
+        editor.goTo(9999,10000);
+        QCOMPARE(editor.send(SCI_GETCURRENTPOS),editor.send(SCI_GETLENGTH));
+    }
+
     void themeContrast() {
+        QCOMPARE(Theme::presets().size(),4);
+        const QStringList names{QStringLiteral("Ardesia"),QStringLiteral("Lino"),QStringLiteral("Salvia"),QStringLiteral("Grafite calda")};
+        Window w;
+        for (int i=0;i<names.size();++i) {
+            w.setTheme(i);
+            QCOMPARE(Theme::presets()[i].name,names[i]);
+            const auto pal=qApp->palette();
+            QVERIFY(Theme::contrast(pal.highlight().color(),pal.highlightedText().color())>=4.5);
+        }
         for (const auto &t : Theme::presets()) {
             QVERIFY2(t.validate().isEmpty(),
                      qPrintable(t.name + QStringLiteral(": ") + t.validate()));

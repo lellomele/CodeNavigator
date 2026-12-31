@@ -14,13 +14,33 @@ Download the **CodeNavigator-…-windows-x64.zip** archive from the [latest rele
 
 ## Usage
 
-- **File → Open project**: choose the root folder and file extensions to index. **File types** supports sorting and permanent exclusions; **F5** updates the index.
+- **File → Open project**: choose the root folder and file extensions to index. **File types** supports sorting and permanent exclusions; **F5** updates changed files. **Rebuild index** analyzes all selected files again.
 - Selecting a folder in **Project** limits all searches to that folder and its subfolders. Selecting a file uses its containing folder. **Entire project** restores the root scope.
 - Search file contents, symbols or file names using text, wildcards or regular expressions. Whole-word matching, case sensitivity and path filters are available. Click for a preview, double-click to edit. **Open folder** opens the file manager.
 - Expand the replacement options, check the files and review the preview before applying changes. **Tools → Restore replacement** recovers the originals.
 - **Tools → Cross-references** searches calls, declarations, reads, writes, inheritance and dependencies. Also available from the editor's context menu.
 - **File → Print matches** prints matches in selected files or exports a PDF.
-- **Preferences** controls language, external editor, reopening the last project and seven customizable themes, including softer linen, sage and mist light palettes.
+- **Ctrl+T** opens Symbols. **Ctrl+Shift+F** focuses search. **Ctrl+Shift+E** expands or restores the editor. Use **View** to reopen a hidden panel.
+- Choose **Slate**, **Linen**, **Sage** or **Warm graphite** on the toolbar. **Ctrl+Shift+L** switches between light and dark. **Preferences** controls colors, language, the external editor and reopening the last project.
+
+
+## Interface
+
+**Ardesia**
+
+![Ardesia](assets/themes/Ardesia.png)
+
+**Lino**
+
+![Lino](assets/themes/Lino.png)
+
+**Salvia**
+
+![Salvia](assets/themes/Salvia.png)
+
+**Grafite-calda**
+
+![Grafite-calda](assets/themes/Grafite-calda.png)
 
 ## Limits
 

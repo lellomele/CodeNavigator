@@ -8,6 +8,7 @@ mod store;
 mod telemetry;
 mod textfile;
 mod xref;
+mod xref_worker;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -63,14 +64,12 @@ enum Command {
         cancel_file: Option<PathBuf>,
         #[arg(long, value_delimiter = ',')]
         extensions: Option<Vec<String>>,
+        /// Reparse every file, keeping the previous generation available until publication.
+        #[arg(long)]
+        rebuild: bool,
     },
     #[command(hide = true)]
-    XrefWorker {
-        #[arg(long)]
-        input: PathBuf,
-        #[arg(long)]
-        extension: String,
-    },
+    XrefWorker,
     Xref {
         #[arg(long)]
         db: PathBuf,
@@ -165,21 +164,7 @@ fn run() -> Result<()> {
         signal.store(true, Ordering::Relaxed);
     })?;
     match args.command {
-        Command::XrefWorker { input, extension } => {
-            use std::io::Read;
-            let mut bytes = Vec::new();
-            std::fs::File::open(input)?
-                .take(32 * 1024 * 1024 + 1)
-                .read_to_end(&mut bytes)?;
-            anyhow::ensure!(
-                bytes.len() <= 32 * 1024 * 1024,
-                "Cross-reference input limit exceeded"
-            );
-            telemetry::emit(&serde_json::to_value(xref::analyze(
-                std::str::from_utf8(&bytes)?,
-                &extension,
-            )?)?);
-        }
+        Command::XrefWorker => xref_worker::serve()?,
         Command::Xref {
             db,
             subject,
@@ -235,6 +220,7 @@ fn run() -> Result<()> {
             timeout_ms,
             cancel_file,
             extensions,
+            rebuild,
         } => {
             index::build(
                 index::Options {
@@ -245,6 +231,7 @@ fn run() -> Result<()> {
                     timeout_ms: timeout_ms.clamp(100, 300_000),
                     cancel_file,
                     extensions,
+                    rebuild,
                 },
                 canceled,
             )?;

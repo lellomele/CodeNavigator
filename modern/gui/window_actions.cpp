@@ -1,19 +1,27 @@
 #include "localization.h"
-#include "window.h"
 #include "printing.h"
+#include "window.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 
 void Window::planReplacement(bool printOnly) {
-    if (operation || queryProcess) {
-        if (printOnly) QMessageBox::information(this,ui(QStringLiteral("Stampa corrispondenze")),ui(QStringLiteral("Operazione in corso: attendi o interrompi.")));
+    if (operation || searchQuery.busy() || searchTimer.isActive()) {
+        if (printOnly)
+            QMessageBox::information(
+                this, ui(QStringLiteral("Stampa corrispondenze")),
+                ui(QStringLiteral("Operazione in corso: attendi o interrompi.")));
         return;
     }
     if (searchScope->currentIndex() != 0) {
-        if (printOnly) QMessageBox::information(this,ui(QStringLiteral("Stampa corrispondenze")),ui(QStringLiteral("Per stampare le corrispondenze, esegui una ricerca nel testo dei file.")));
+        if (printOnly)
+            QMessageBox::information(
+                this, ui(QStringLiteral("Stampa corrispondenze")),
+                ui(QStringLiteral(
+                    "Per stampare le corrispondenze, esegui una ricerca nel testo dei file.")));
         return;
     }
-    if (!printOnly && !prepareFileOperation()) return;
+    if (!printOnly && !prepareFileOperation())
+        return;
     QJsonArray files;
     for (int i = 0; i < results->topLevelItemCount(); ++i) {
         auto item = results->topLevelItem(i);
@@ -22,11 +30,18 @@ void Window::planReplacement(bool printOnly) {
     }
     // Printing defaults to all result files when no checkbox is selected.
     if (printOnly && files.isEmpty()) {
-        for (int i=0;i<results->topLevelItemCount();++i)
-            files.append(results->topLevelItem(i)->data(0,Qt::UserRole).toJsonObject().value(QStringLiteral("path")));
+        for (int i = 0; i < results->topLevelItemCount(); ++i)
+            files.append(results->topLevelItem(i)
+                             ->data(0, Qt::UserRole)
+                             .toJsonObject()
+                             .value(QStringLiteral("path")));
     }
     if (files.isEmpty()) {
-        if (printOnly) QMessageBox::information(this,ui(QStringLiteral("Stampa corrispondenze")),ui(QStringLiteral("Nessuna corrispondenza da stampare. Esegui prima una ricerca.")));
+        if (printOnly)
+            QMessageBox::information(
+                this, ui(QStringLiteral("Stampa corrispondenze")),
+                ui(QStringLiteral(
+                    "Nessuna corrispondenza da stampare. Esegui prima una ricerca.")));
         state->setText(ui(QStringLiteral("Seleziona i file con le checkbox dei risultati.")));
         return;
     }
@@ -38,25 +53,35 @@ void Window::planReplacement(bool printOnly) {
                         {QStringLiteral("case_sensitive"), caseSensitive->isChecked()},
                         {QStringLiteral("whole_words"), wholeWords->isChecked()},
                         {QStringLiteral("preview_only"), printOnly}};
-    const auto requestPath =
-        QFileInfo(db).absolutePath() + QStringLiteral("/replacement-request.json");
-    QSaveFile f(requestPath);
-    auto data = QJsonDocument(request).toJson();
-    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
-        state->setText(f.errorString());
+    auto requestFile = std::make_shared<QTemporaryFile>(QFileInfo(db).absolutePath() +
+                                                        QStringLiteral("/replacement-XXXXXX.json"));
+    const auto data = QJsonDocument(request).toJson();
+    if (!requestFile->open() || requestFile->write(data) != data.size() || !requestFile->flush()) {
+        state->setText(requestFile->errorString());
         return;
     }
+    const auto requestPath = requestFile->fileName();
+    requestFile->close();
+    const auto previousState = state->text();
     state->setText(ui(QStringLiteral("Preparazione anteprima e copie di recupero…")));
     run({QStringLiteral("replace-plan"), QStringLiteral("--request"), requestPath},
-        [this, requestPath, printOnly](const QJsonObject &o) {
-            QFile::remove(requestPath);
+        [this, requestFile, printOnly, previousState](const QJsonObject &o) {
+            state->setText(previousState);
+            requestFile->remove();
             auto entries = o.value(QStringLiteral("entries")).toArray();
             if (entries.isEmpty()) {
-                if (printOnly) QMessageBox::information(this,ui(QStringLiteral("Stampa corrispondenze")),ui(QStringLiteral("Nessuna corrispondenza da stampare. Esegui prima una ricerca.")));
+                if (printOnly)
+                    QMessageBox::information(
+                        this, ui(QStringLiteral("Stampa corrispondenze")),
+                        ui(QStringLiteral(
+                            "Nessuna corrispondenza da stampare. Esegui prima una ricerca.")));
                 state->setText(ui(QStringLiteral("Nessuna modifica da applicare")));
                 return;
             }
-            if (printOnly) { printReplacements(entries, root, this); return; }
+            if (printOnly) {
+                printReplacements(entries, root, this);
+                return;
+            }
             QDialog dialog(this);
             dialog.setWindowTitle(ui(QStringLiteral("Verifica sostituzione")));
             dialog.setObjectName(QStringLiteral("replacementReview"));
@@ -64,15 +89,16 @@ void Window::planReplacement(bool printOnly) {
             auto layout = new QVBoxLayout(&dialog);
             auto info = new QLabel(
                 ui(QStringLiteral(
-                    "%1 file da modificare. Tutte le corrispondenze nei file selezionati saranno "
-                    "sostituite.\nOriginali disponibili in Strumenti → Ripristina sostituzione. "
-                    "Anteprima: prime 200 righe modificate per file."))
+                       "%1 file da modificare. Tutte le corrispondenze nei file selezionati "
+                       "saranno "
+                       "sostituite.\nOriginali disponibili in Strumenti → Ripristina sostituzione. "
+                       "Anteprima: prime 200 righe modificate per file."))
                     .arg(entries.size()));
             info->setWordWrap(true);
             layout->addWidget(info);
             auto list = new QTreeWidget;
-            list->setHeaderLabels(
-                {ui(QStringLiteral("File / riga")), ui(QStringLiteral("Prima")), ui(QStringLiteral("Dopo"))});
+            list->setHeaderLabels({ui(QStringLiteral("File / riga")), ui(QStringLiteral("Prima")),
+                                   ui(QStringLiteral("Dopo"))});
             list->header()->setSectionResizeMode(QHeaderView::Stretch);
             layout->addWidget(list, 1);
             for (const auto &v : entries) {
@@ -93,8 +119,10 @@ void Window::planReplacement(bool printOnly) {
             auto buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
             buttons->button(QDialogButtonBox::Apply)
                 ->setText(ui(QStringLiteral("Applica ai %1 file")).arg(entries.size()));
-            auto print = buttons->addButton(ui(QStringLiteral("Stampa…")), QDialogButtonBox::ActionRole);
-            connect(print, &QPushButton::clicked, &dialog, [&, entries] { printReplacements(entries, root, &dialog); });
+            auto print =
+                buttons->addButton(ui(QStringLiteral("Stampa…")), QDialogButtonBox::ActionRole);
+            connect(print, &QPushButton::clicked, &dialog,
+                    [&, entries] { printReplacements(entries, root, &dialog); });
             layout->addWidget(buttons);
             connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, &dialog,
                     &QDialog::accept);
@@ -137,8 +165,8 @@ void Window::recoverReplacement() {
     bool ok;
     auto choice = QInputDialog::getItem(
         this, ui(QStringLiteral("Ripristina originali")),
-        ui(QStringLiteral("Operazione (i file modificati successivamente saranno protetti)")), labels,
-        0, false, &ok);
+        ui(QStringLiteral("Operazione (i file modificati successivamente saranno protetti)")),
+        labels, 0, false, &ok);
     if (ok)
         run({QStringLiteral("replace-undo"), QStringLiteral("--journal"),
              paths[labels.indexOf(choice)]},
@@ -231,12 +259,21 @@ void Window::applyTheme(const Theme &t) {
     for (int i = 0; i < tabs->count(); ++i)
         qobject_cast<Editor *>(tabs->widget(i))->applyTheme(t);
     QSignalBlocker block(themes);
-    int selected = -1;
-    for (int i = 0; i < Theme::presets().size(); ++i)
-        if (Theme::presets()[i].name == t.name)
-            selected = i;
+    refreshIcons();
+    const auto presets = Theme::presets();
+    int selected = 0;
+    while (selected < presets.size() && presets[selected].json() != t.json())
+        ++selected;
+    if (themes->count() > presets.size())
+        themes->removeItem(presets.size());
+    if (selected == presets.size())
+        themes->addItem(ui(QStringLiteral("Personalizzato")));
+    else
+        QSettings().setValue(t.background.lightness() < 128 ? QStringLiteral("nightTheme")
+                                                            : QStringLiteral("dayTheme"),
+                             selected);
     themes->setCurrentIndex(selected);
-    QSettings().setValue(QStringLiteral("theme-v2"),
+    QSettings().setValue(QStringLiteral("theme-v3"),
                          QJsonDocument(t.json()).toJson(QJsonDocument::Compact));
 }
 void Window::customizeTheme() {

@@ -175,11 +175,12 @@ pub fn plan(request: &Path) -> Result<Value> {
         for (line, segment) in text.split_inclusive('\n').enumerate() {
             let body = segment.trim_end_matches(['\r', '\n']);
             let ending = &segment[body.len()..];
-            let hits = regex.find_iter(body).count();
-            anyhow::ensure!(count + hits <= 100_000, "Troppe corrispondenze in {file}");
+            let mut hits = 0;
             let mut replacement = String::new();
             let mut last = 0;
             for caps in regex.captures_iter(body) {
+                hits += 1;
+                anyhow::ensure!(count + hits <= 100_000, "Troppe corrispondenze in {file}");
                 let hit = caps.get(0).unwrap();
                 replacement.push_str(&body[last..hit.start()]);
                 if r.mode == "regex" {
@@ -193,8 +194,16 @@ pub fn plan(request: &Path) -> Result<Value> {
                 );
                 last = hit.end();
             }
+            if hits == 0 {
+                changed.push_str(segment);
+                anyhow::ensure!(
+                    changed.len() as u64 <= discovery::LIMIT,
+                    "Risultato oltre 32 MiB"
+                );
+                continue;
+            }
             replacement.push_str(&body[last..]);
-            if hits > 0 && preview.len() < 200 {
+            if preview.len() < 200 {
                 preview.push(json!({"line":line+1,"before":body.chars().take(500).collect::<String>(),"after":replacement.chars().take(500).collect::<String>()}));
             }
             count += hits;

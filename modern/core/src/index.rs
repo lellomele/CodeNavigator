@@ -21,6 +21,7 @@ pub struct Options {
     pub db: PathBuf,
     pub parsers: PathBuf,
     pub jobs: usize,
+    pub rebuild: bool,
     pub timeout_ms: u64,
     pub cancel_file: Option<PathBuf>,
     pub extensions: Option<Vec<String>>,
@@ -126,6 +127,8 @@ fn build_inner(o: &Options, flag: Arc<AtomicBool>, run: &str, log: &mut Log) -> 
         .filter_entry(crate::discovery::include);
     // A failed directory enumeration aborts publication; unreadable directories never look deleted.
     let tx = conn.transaction()?;
+    let mut scan = tx.prepare_cached("INSERT INTO scanned(path) VALUES(?1)")?;
+    let mut cached = tx.prepare_cached("SELECT hash,parser,status FROM files WHERE path=?1")?;
     for entry in iterator {
         anyhow::ensure!(
             !parser::canceled(&flag, &o.cancel_file),
@@ -151,7 +154,7 @@ fn build_inner(o: &Options, flag: Arc<AtomicBool>, run: &str, log: &mut Log) -> 
             .to_str()
             .context("Nome file non Unicode")?
             .replace('\\', "/");
-        tx.execute("INSERT INTO scanned(path) VALUES(?1)", [&path])?;
+        scan.execute([&path])?;
         total += 1;
         let exe = if name == "text" {
             None
@@ -177,26 +180,27 @@ fn build_inner(o: &Options, flag: Arc<AtomicBool>, run: &str, log: &mut Log) -> 
         } else {
             None
         };
-        if bytes
-            .as_ref()
-            .is_some_and(|b| crate::textfile::Text::decode(b).is_err())
+        let hash = bytes.as_ref().map(|b| digest(b)).unwrap_or_default();
+        let cached_file = cached
+            .query_row([&path], |row| {
+                Ok(row.get::<_, String>(0)? == hash
+                    && row.get::<_, String>(1)? == fingerprint
+                    && row.get::<_, String>(2)? == "ready")
+            })
+            .optional()?;
+        if !o.rebuild && !hash.is_empty() && cached_file == Some(true) {
+            unchanged += 1;
+            continue;
+        }
+        // A newly discovered binary isn't a source. If a previously indexed source
+        // becomes unreadable, let the worker flag it stale and retain its last good data.
+        if cached_file.is_none()
+            && bytes
+                .as_ref()
+                .is_some_and(|b| crate::textfile::Text::decode(b).is_err())
         {
             tx.execute("DELETE FROM scanned WHERE path=?1", [&path])?;
             total -= 1;
-            continue;
-        }
-        let hash = bytes.as_ref().map(|b| digest(b)).unwrap_or_default();
-        let cache: Option<(String, String, String)> = tx
-            .query_row(
-                "SELECT hash,parser,status FROM files WHERE path=?1",
-                [&path],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        if !hash.is_empty()
-            && cache.is_some_and(|(h, p, s)| h == hash && p == fingerprint && s == "ready")
-        {
-            unchanged += 1;
             continue;
         }
         tasks.push(Task {
@@ -207,6 +211,7 @@ fn build_inner(o: &Options, flag: Arc<AtomicBool>, run: &str, log: &mut Log) -> 
             work: work.join(tasks.len().to_string()),
         });
     }
+    drop((scan, cached));
     tx.commit()?;
     log.event("scan",json!({"files":total,"unchanged":unchanged,"scheduled":tasks.len(),"parser_fingerprints":fingerprints}))?;
     telemetry::emit(
@@ -219,13 +224,14 @@ fn build_inner(o: &Options, flag: Arc<AtomicBool>, run: &str, log: &mut Log) -> 
     let mut done: usize = 0;
     let mut parsed_symbols = 0;
     let stage_result = std::thread::scope(|scope| -> Result<()> {
-        for _ in 0..o.jobs {
+        for _ in 0..o.jobs.min(scheduled) {
             let send = send.clone();
             let queue = queue.clone();
             let flag = flag.clone();
             let cancel = o.cancel_file.clone();
             let timeout = o.timeout_ms;
             scope.spawn(move || {
+                let mut xref = crate::xref_worker::Worker::default();
                 loop {
                     if parser::canceled(&flag, &cancel) {
                         break;
@@ -265,10 +271,9 @@ fn build_inner(o: &Options, flag: Arc<AtomicBool>, run: &str, log: &mut Log) -> 
                                 elapsed_ms: 0,
                             }
                         };
-                        parsed.xrefs = crate::xref::run(
-                            &text.text,
+                        parsed.xrefs = xref.run(
+                            text.text,
                             &ext.to_ascii_lowercase(),
-                            &task.work,
                             timeout,
                             &flag,
                             &cancel,
@@ -333,18 +338,17 @@ fn build_inner(o: &Options, flag: Arc<AtomicBool>, run: &str, log: &mut Log) -> 
                             ])?;
                         }
                     }
+                    let mut insert =
+                        tx.prepare_cached("INSERT INTO pending_xrefs VALUES(?1,?2,?3,?4,?5,?6)")?;
                     for edge in &parsed.xrefs {
-                        tx.execute(
-                            "INSERT INTO pending_xrefs VALUES(?1,?2,?3,?4,?5,?6)",
-                            params![
-                                item.task.path,
-                                edge.source,
-                                edge.target,
-                                edge.kind,
-                                edge.line,
-                                edge.column
-                            ],
-                        )?;
+                        insert.execute(params![
+                            item.task.path,
+                            edge.source,
+                            edge.target,
+                            edge.kind,
+                            edge.line,
+                            edge.column
+                        ])?;
                     }
                     log.event("parsed",json!({"path":item.task.path,"hash":item.hash,"symbols":parsed.symbols.len(),"elapsed_ms":parsed.elapsed_ms,"stderr":parsed.stderr}))?;
                     // Inputs and successful parser output are transient; failures retain their diagnostic output.

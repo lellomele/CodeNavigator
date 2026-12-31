@@ -1,0 +1,12 @@
+{
+  "name": "Lino",
+  "background": "#e5ded0",
+  "foreground": "#302d27",
+  "panel": "#d0c7b7",
+  "muted": "#544d43",
+  "accent": "#225863",
+  "keyword": "#703c80",
+  "string": "#803e1a",
+  "comment": "#48593b",
+  "number": "#245878"
+}

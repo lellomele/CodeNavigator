@@ -147,6 +147,49 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(query('Parent','inherits'))
         self.assertEqual(query('other','calls')[0]['source'],'caller')
 
+    def test_long_line_utf8_excerpt_tracks_actual_match(self):
+        prefix = 'è日本' * 620
+        self.a.write_text('alpha ' + prefix + 'alpha',encoding='utf-8')
+        hits = self.call('grep','--db',self.db,'--pattern','alpha','--path','app.rs')[0]['results']
+        self.assertEqual(len(hits),2)
+        self.assertEqual(hits[1]['column'],len(('alpha '+prefix).encode('utf-8')))
+        for hit in hits:
+            start = hit['excerpt_column']
+            self.assertEqual(hit['qualified'].encode('utf-8')[start:start+5],b'alpha')
+            self.assertLessEqual(len(hit['qualified']),500)
+
+    def test_damaged_source_retains_last_valid_references(self):
+        self.a.write_text('fn caller() { keep_me(); }',encoding='utf-8')
+        self.index()
+        self.a.write_bytes(b'\x00\x00bad file')
+        self.assertEqual(self.index()['errors'],1)
+        def refs():
+            return self.call('xref','--db',self.db,'--subject','keep_me','--relation','calls')[0]['results']
+        self.assertEqual(refs()[0]['status'],'stale')
+        self.a.write_text('fn caller() { use_recovered(); }',encoding='utf-8')
+        self.assertEqual(self.index()['errors'],0)
+        self.assertEqual(refs(),[])
+
+    def test_serial_worker_recycling_failure_and_forced_rebuild(self):
+        for i in range(132):
+            (self.root / f'lib_{i:03}.rs').write_text(f'fn caller_{i}() {{ shared(); }}\n', encoding='utf-8')
+        def callers():
+            rows = self.call('xref', '--db', self.db, '--subject', 'shared', '--relation', 'calls')[0]['results']
+            return {r['source']:r['status'] for r in rows}
+        update = self.index('--jobs',1)
+        self.assertEqual(update['parsed'],132)
+        self.assertEqual(callers(),{f'caller_{i}':'ready' for i in range(132)})
+        self.assertEqual(self.index('--jobs',1)['unchanged'],134)
+        (self.root / 'lib_019.rs').write_text('x; '*260000, encoding='utf-8')
+        (self.root / 'lib_091.rs').write_text('fn after_failure() { shared(); }',encoding='utf-8')
+        rebuild = self.index('--rebuild','--jobs',1)
+        self.assertEqual(rebuild['unchanged'],0)
+        self.assertEqual(rebuild['errors'],1)
+        current = callers()
+        self.assertEqual(len(current),132)
+        self.assertEqual(current['caller_19'],'stale')
+        self.assertEqual(current['after_failure'],'ready')
+
     def test_xref_parser_failure_preserves_previous_generation(self):
         self.a.write_text('fn caller() { target(); }',encoding='utf-8')
         self.index()

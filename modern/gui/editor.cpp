@@ -1,21 +1,21 @@
-#include "localization.h"
 #include "editor.h"
 #include "ILexer.h"
 #include "Lexilla.h"
 #include "SciLexer.h"
+#include "localization.h"
 #include "storage.h"
+#include <QContextMenuEvent>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMenu>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTextCodec>
-#include <QContextMenuEvent>
-#include <QMenu>
-#include <QRegularExpression>
 
 static long sciColor(const QColor &c) {
     return c.red() | (c.green() << 8) | (c.blue() << 16);
@@ -28,10 +28,15 @@ Editor::Editor(QWidget *parent) : ScintillaEditBase(parent) {
     send(SCI_SETTABWIDTH, 4);
     send(SCI_SETUSETABS, 0);
     send(SCI_SETMARGINTYPEN, 0, SC_MARGIN_NUMBER);
-    send(SCI_SETMARGINWIDTHN, 0, 56);
+    send(SCI_SETMARGINWIDTHN, 0, 46);
+    send(SCI_SETMARGINWIDTHN, 1, 0);
+    send(SCI_SETMARGINLEFT, 0, 10);
+    connect(this, &ScintillaEditBase::notifyChange, this, [this] { draftPending = true; });
     send(SCI_SETSCROLLWIDTHTRACKING, 1);
     send(SCI_SETSCROLLWIDTH, 1);
     send(SCI_SETWRAPMODE, SC_WRAP_NONE);
+    send(SCI_SETLAYOUTCACHE, SC_CACHE_PAGE);
+    send(SCI_SETIDLESTYLING, SC_IDLESTYLING_TOVISIBLE);
 }
 QByteArray Editor::bytes() const {
     const auto n = send(SCI_GETLENGTH);
@@ -43,7 +48,17 @@ QByteArray Editor::bytes() const {
 bool Editor::dirty() const {
     return send(SCI_GETMODIFY) != 0;
 }
-bool Editor::load(const QString &path, QString &error) {
+void Editor::clearPreview() {
+    filePath.clear();
+    originalHash.clear();
+    send(SCI_SETREADONLY, 0);
+    sends(SCI_SETTEXT, 0, "");
+    send(SCI_EMPTYUNDOBUFFER);
+    send(SCI_SETSAVEPOINT);
+    send(SCI_SETREADONLY, 1);
+}
+bool Editor::load(const QString &path, QString &error, bool reusePreview) {
+    error.clear();
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
         error = f.errorString();
@@ -53,34 +68,42 @@ bool Editor::load(const QString &path, QString &error) {
         error = ui(QStringLiteral("Il file supera il limite di 32 MiB dell'editor"));
         return false;
     }
-    QByteArray content = f.readAll();
+    QByteArray content = f.read(32 * 1024 * 1024 + 1);
+    if (content.size() > 32 * 1024 * 1024) {
+        error = ui(QStringLiteral("Il file supera il limite di 32 MiB dell'editor"));
+        return false;
+    }
     if (f.error() != QFile::NoError) {
         error = f.errorString();
         return false;
     }
-    filePath = QFileInfo(path).canonicalFilePath();
-    originalHash = hash(content);
-    codecName = "UTF-8";
-    bomPrefix.clear();
+    const auto canonical = QFileInfo(path).canonicalFilePath();
+    if (canonical.isEmpty()) {
+        error = ui(QStringLiteral("Impossibile leggere il file"));
+        return false;
+    }
+    const auto digest = hash(content);
+    if (reusePreview && send(SCI_GETREADONLY) && canonical == filePath && digest == originalHash)
+        return true;
+    QByteArray nextCodec = "UTF-8", nextBom;
     if (content.startsWith("\xef\xbb\xbf")) {
-        bomPrefix = content.left(3);
+        nextBom = content.left(3);
         content.remove(0, 3);
     } else if (content.startsWith("\xff\xfe")) {
-        codecName = "UTF-16LE";
-        bomPrefix = content.left(2);
+        nextCodec = "UTF-16LE";
+        nextBom = content.left(2);
         content.remove(0, 2);
     } else if (content.startsWith("\xfe\xff")) {
-        codecName = "UTF-16BE";
-        bomPrefix = content.left(2);
+        nextCodec = "UTF-16BE";
+        nextBom = content.left(2);
         content.remove(0, 2);
     }
     QTextCodec::ConverterState state(QTextCodec::IgnoreHeader);
     auto text =
-        QTextCodec::codecForName(codecName)->toUnicode(content.constData(), content.size(), &state);
-    if ((state.invalidChars || state.remainingChars) && codecName == "UTF-8" &&
-        bomPrefix.isEmpty()) {
-        codecName = "Windows-1252";
-        text = QTextCodec::codecForName(codecName)->toUnicode(content);
+        QTextCodec::codecForName(nextCodec)->toUnicode(content.constData(), content.size(), &state);
+    if ((state.invalidChars || state.remainingChars) && nextCodec == "UTF-8" && nextBom.isEmpty()) {
+        nextCodec = "Windows-1252";
+        text = QTextCodec::codecForName(nextCodec)->toUnicode(content);
     } else if (state.invalidChars || state.remainingChars) {
         error = ui(QStringLiteral("Codifica non valida o incompleta"));
         return false;
@@ -91,6 +114,12 @@ bool Editor::load(const QString &path, QString &error) {
             error = ui(QStringLiteral("File binario o codifica non supportata"));
             return false;
         }
+    // Commit the source identity only after every decoding check succeeds.
+    filePath = canonical;
+    originalHash = digest;
+    codecName = nextCodec;
+    bomPrefix = nextBom;
+    ++documentRevision;
     readOnlyEncoding = false;
     content = text.toUtf8();
     send(SCI_SETREADONLY, 0);
@@ -98,6 +127,7 @@ bool Editor::load(const QString &path, QString &error) {
     send(SCI_SETEOLMODE, content.contains("\r\n") ? SC_EOL_CRLF : SC_EOL_LF);
     send(SCI_EMPTYUNDOBUFFER);
     send(SCI_SETSAVEPOINT);
+    draftPending = false;
     send(SCI_SETREADONLY, readOnlyEncoding);
     const auto ext = QFileInfo(path).suffix().toLower();
     if (QStringList{QStringLiteral("c"), QStringLiteral("h"), QStringLiteral("cpp"),
@@ -141,6 +171,8 @@ bool Editor::load(const QString &path, QString &error) {
         lexer = QStringLiteral("null");
     send(SCI_SETILEXER, 0, reinterpret_cast<sptr_t>(CreateLexer(lexer.toUtf8().constData())));
     if (lexer == QStringLiteral("cpp"))
+        sends(SCI_SETPROPERTY, reinterpret_cast<uptr_t>("styling.within.preprocessor"), "1");
+    if (lexer == QStringLiteral("cpp"))
         sends(SCI_SETKEYWORDS, 0,
               "alignas auto bool break case catch char class const constexpr continue decltype "
               "default delete do double else enum explicit extern false float for friend if inline "
@@ -182,7 +214,11 @@ bool Editor::save(QString &error, bool allowExternalChange) {
         error = current.errorString();
         return false;
     }
-    auto disk = current.readAll();
+    auto disk = current.read(32 * 1024 * 1024 + 1);
+    if (current.error() != QFile::NoError) {
+        error = current.errorString();
+        return false;
+    }
     current.close();
     if (!allowExternalChange && hash(disk) != originalHash) {
         error = ui(QStringLiteral(
@@ -194,11 +230,15 @@ bool Editor::save(QString &error, bool allowExternalChange) {
     auto data = QTextCodec::codecForName(codecName)->fromUnicode(text.constData(), text.size(),
                                                                  &conversion);
     if (conversion.invalidChars) {
-        error =
-            ui(QStringLiteral("Alcuni caratteri non sono rappresentabili nella codifica originale"));
+        error = ui(
+            QStringLiteral("Alcuni caratteri non sono rappresentabili nella codifica originale"));
         return false;
     }
     data.prepend(bomPrefix);
+    if (data.size() > 32 * 1024 * 1024) {
+        error = ui(QStringLiteral("Il file supera il limite di 32 MiB dell'editor"));
+        return false;
+    }
     QSaveFile file(filePath);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
@@ -211,9 +251,10 @@ bool Editor::save(QString &error, bool allowExternalChange) {
     return true;
 }
 void Editor::goTo(int line, int column) {
-    auto pos = send(SCI_POSITIONFROMLINE, std::max(0, line - 1));
-    auto end = send(SCI_GETLINEENDPOSITION, std::max(0, line - 1));
-    send(SCI_GOTOPOS, std::min(pos + column, end));
+    const auto row = std::clamp<sptr_t>(sptr_t(line) - 1, 0, send(SCI_GETLINECOUNT) - 1);
+    const auto pos = send(SCI_POSITIONFROMLINE, row);
+    const auto end = send(SCI_GETLINEENDPOSITION, row);
+    send(SCI_GOTOPOS, std::min(pos + std::max(column, 0), end));
     send(SCI_SCROLLCARET);
     setFocus();
 }
@@ -224,7 +265,7 @@ QString Editor::draftPath() const {
            QStringLiteral(".draft");
 }
 void Editor::saveDraft() {
-    if (!dirty() || filePath.isEmpty())
+    if (!draftPending || !dirty() || filePath.isEmpty())
         return;
     QSaveFile f(draftPath());
     auto b =
@@ -236,6 +277,8 @@ void Editor::saveDraft() {
     if (!f.open(QIODevice::WriteOnly) || f.write(b) != b.size() || !f.commit())
         emit draftFailed(ui(QStringLiteral("Copia di recupero non salvata per %1: %2"))
                              .arg(filePath, f.errorString()));
+    else
+        draftPending = false;
 }
 bool Editor::hasDraft() const {
     return QFileInfo::exists(draftPath());
@@ -259,7 +302,7 @@ bool Editor::restoreDraft(QString &error) {
         draft.value(QStringLiteral("baseHash")).toString() !=
             QString::fromLatin1(originalHash.toHex())) {
         error = ui(QStringLiteral("Il file è cambiato dopo la creazione della bozza. La copia di "
-                               "recupero è conservata, senza sovrascrivere il file."));
+                                  "recupero è conservata, senza sovrascrivere il file."));
         return false;
     }
     auto decoded =
@@ -391,7 +434,26 @@ void Editor::applyTheme(const Theme &t) {
         color(SCE_YAML_COMMENT, t.comment);
         color(SCE_YAML_NUMBER, t.number);
     }
-    send(SCI_COLOURISE, 0, -1);
+    send(SCI_SETCARETLINEVISIBLE, 1);
+    send(SCI_SETCARETLINEVISIBLEALWAYS, 1);
+    // Draw the current line underneath the glyphs. An alpha overlay dims the text as well.
+    QColor line = t.background;
+    for (int weight = 15; weight > 0; --weight) {
+        const auto mix = [weight](int a, int b) { return (a * (100 - weight) + b * weight) / 100; };
+        const auto a = t.background;
+        const auto b = t.accent;
+        const QColor candidate(mix(a.red(), b.red()), mix(a.green(), b.green()),
+                               mix(a.blue(), b.blue()));
+        const QColor tokens[]{t.foreground, t.keyword, t.stringColor, t.comment, t.number};
+        if (std::all_of(std::begin(tokens), std::end(tokens),
+                        [&](const QColor &c) { return Theme::contrast(candidate, c) >= 4.5; })) {
+            line = candidate;
+            break;
+        }
+    }
+    send(SCI_SETCARETLINEBACK, sciColor(line));
+    send(SCI_SETCARETLINEBACKALPHA, SC_ALPHA_NOALPHA);
+    send(SCI_INDICSETFORE, 8, sciColor(t.accent));
 }
 
 bool Editor::saveCopy(const QString &path, QString &error) {
@@ -400,11 +462,15 @@ bool Editor::saveCopy(const QString &path, QString &error) {
     auto data = QTextCodec::codecForName(codecName)->fromUnicode(text.constData(), text.size(),
                                                                  &conversion);
     if (conversion.invalidChars) {
-        error =
-            ui(QStringLiteral("Alcuni caratteri non sono rappresentabili nella codifica originale"));
+        error = ui(
+            QStringLiteral("Alcuni caratteri non sono rappresentabili nella codifica originale"));
         return false;
     }
     data.prepend(bomPrefix);
+    if (data.size() > 32 * 1024 * 1024) {
+        error = ui(QStringLiteral("Il file supera il limite di 32 MiB dell'editor"));
+        return false;
+    }
     QSaveFile file(path);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
@@ -415,38 +481,52 @@ bool Editor::saveCopy(const QString &path, QString &error) {
 }
 
 QString Editor::wordAtPosition(sptr_t position) const {
-    if (position < 0 || position >= send(SCI_GETLENGTH)) return {};
-    const auto character = static_cast<unsigned char>(send(SCI_GETCHARAT,position));
-    if (character < 128 && !QChar(char16_t(character)).isLetterOrNumber() && character != '_' && character != '$') return {};
+    if (position < 0 || position >= send(SCI_GETLENGTH))
+        return {};
+    const auto character = static_cast<unsigned char>(send(SCI_GETCHARAT, position));
+    if (character < 128 && !QChar(char16_t(character)).isLetterOrNumber() && character != '_' &&
+        character != '$')
+        return {};
     const auto start = send(SCI_WORDSTARTPOSITION, position, 1);
     const auto end = send(SCI_WORDENDPOSITION, position, 1);
-    if (end <= start || end-start > 4096) return {};
-    const auto word = QString::fromUtf8(reinterpret_cast<const char *>(send(SCI_GETRANGEPOINTER, start, end-start)), int(end-start));
+    if (end <= start || end - start > 4096)
+        return {};
+    const auto word = QString::fromUtf8(
+        reinterpret_cast<const char *>(send(SCI_GETRANGEPOINTER, start, end - start)),
+        int(end - start));
     static const QRegularExpression identifier(QStringLiteral("^[\\p{L}_$][\\p{L}\\p{N}_$]*$"));
     return identifier.match(word).hasMatch() ? word : QString();
 }
 void Editor::contextMenuEvent(QContextMenuEvent *event) {
-    const auto position = event->reason()==QContextMenuEvent::Keyboard ? send(SCI_GETCURRENTPOS) : send(SCI_POSITIONFROMPOINTCLOSE,event->pos().x(),event->pos().y());
+    const auto position =
+        event->reason() == QContextMenuEvent::Keyboard
+            ? send(SCI_GETCURRENTPOS)
+            : send(SCI_POSITIONFROMPOINTCLOSE, event->pos().x(), event->pos().y());
     const auto word = wordAtPosition(position);
-    if (position>=0 && (position<send(SCI_GETSELECTIONSTART) || position>=send(SCI_GETSELECTIONEND)))
-        send(SCI_SETSEL,position,position);
+    if (position >= 0 &&
+        (position < send(SCI_GETSELECTIONSTART) || position >= send(SCI_GETSELECTIONEND)))
+        send(SCI_SETSEL, position, position);
     QMenu menu(this);
     auto add = [&](const QString &label, unsigned int command, bool enabled) {
-        auto action=menu.addAction(label);action->setEnabled(enabled);
-        connect(action,&QAction::triggered,this,[this,command]{send(command);});
+        auto action = menu.addAction(label);
+        action->setEnabled(enabled);
+        connect(action, &QAction::triggered, this, [this, command] { send(command); });
     };
-    const bool editable=!send(SCI_GETREADONLY), selected=send(SCI_GETSELECTIONSTART)!=send(SCI_GETSELECTIONEND);
-    add(ui(QStringLiteral("Annulla")),SCI_UNDO,editable && send(SCI_CANUNDO));
-    add(ui(QStringLiteral("Ripeti")),SCI_REDO,editable && send(SCI_CANREDO));
+    const bool editable = !send(SCI_GETREADONLY),
+               selected = send(SCI_GETSELECTIONSTART) != send(SCI_GETSELECTIONEND);
+    add(ui(QStringLiteral("Annulla")), SCI_UNDO, editable && send(SCI_CANUNDO));
+    add(ui(QStringLiteral("Ripeti")), SCI_REDO, editable && send(SCI_CANREDO));
     menu.addSeparator();
-    add(ui(QStringLiteral("Taglia")),SCI_CUT,editable && selected);
-    add(ui(QStringLiteral("Copia")),SCI_COPY,selected);
-    add(ui(QStringLiteral("Incolla")),SCI_PASTE,editable && send(SCI_CANPASTE));
-    add(ui(QStringLiteral("Elimina")),SCI_CLEAR,editable && selected);
-    add(ui(QStringLiteral("Seleziona tutti")),SCI_SELECTALL,true);
+    add(ui(QStringLiteral("Taglia")), SCI_CUT, editable && selected);
+    add(ui(QStringLiteral("Copia")), SCI_COPY, selected);
+    add(ui(QStringLiteral("Incolla")), SCI_PASTE, editable && send(SCI_CANPASTE));
+    add(ui(QStringLiteral("Elimina")), SCI_CLEAR, editable && selected);
+    add(ui(QStringLiteral("Seleziona tutti")), SCI_SELECTALL, true);
     menu.addSeparator();
-    auto xref=menu.addAction(ui(QStringLiteral("Cerca riferimento incrociato")));
-    xref->setObjectName(QStringLiteral("editorCrossReference"));xref->setEnabled(!word.isEmpty());
-    if(menu.exec(event->globalPos())==xref && !word.isEmpty()) emit crossReferenceRequested(word);
+    auto xref = menu.addAction(ui(QStringLiteral("Cerca riferimento incrociato")));
+    xref->setObjectName(QStringLiteral("editorCrossReference"));
+    xref->setEnabled(!word.isEmpty());
+    if (menu.exec(event->globalPos()) == xref && !word.isEmpty())
+        emit crossReferenceRequested(word);
     event->accept();
 }

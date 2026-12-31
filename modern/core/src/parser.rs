@@ -247,7 +247,18 @@ pub fn run(
                 anyhow::ensure!(status.success(), "Parser terminato con {status}");
                 return Ok(());
             }
-            std::thread::sleep(Duration::from_millis(20));
+            // Wake immediately on exit, while polling for cancellation and output limits.
+            #[cfg(windows)]
+            {
+                use std::os::windows::io::AsRawHandle;
+                use windows_sys::Win32::System::Threading::WaitForSingleObject;
+                // The live Child owns this handle for the duration of the wait.
+                unsafe {
+                    WaitForSingleObject(child.as_raw_handle(), 20);
+                }
+            }
+            #[cfg(not(windows))]
+            std::thread::sleep(Duration::from_millis(10));
         }
     })();
     #[cfg(windows)]

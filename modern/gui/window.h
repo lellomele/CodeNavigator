@@ -1,6 +1,7 @@
 #pragma once
 #include "editor.h"
 #include "file_filter.h"
+#include "query.h"
 #include <QJsonArray>
 #include <QProcess>
 #include <QtWidgets>
@@ -15,9 +16,10 @@ class Window : public QMainWindow {
 
   protected:
     void closeEvent(QCloseEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
 
   private:
-    Theme theme = Theme::presets()[3];
+    Theme theme = Theme::presets().first();
     QString searchDirectory;
     QLabel *searchDirectoryLabel;
     QString root, db, parsers, engine, cancelFile, selectedPath;
@@ -29,7 +31,7 @@ class Window : public QMainWindow {
     QTabWidget *tabs;
     Editor *preview;
     QLineEdit *pattern, *replacement, *pathFilter;
-    QComboBox *mode, *themes, *searchScope;
+    QComboBox *mode, *themes = nullptr, *searchScope;
     QCheckBox *caseSensitive, *wholeWords;
     QTreeWidget *results;
     QPlainTextEdit *diagnostics;
@@ -38,15 +40,50 @@ class Window : public QMainWindow {
     QPushButton *replaceButton, *openMatchedFiles, *openFolder;
     QToolButton *replaceToggle;
     QWidget *replaceArea;
-    QProcess *operation = nullptr, *queryProcess = nullptr;
+    QProcess *operation = nullptr;
+    Query searchQuery, symbolQuery, referenceQuery;
+    QSplitter *editorResults;
+    QTabWidget *projectTabs, *toolTabs;
+    enum Panel { Project, Source, Tools };
+    QAction *visiblePanel[3], *focusEditor, *stopAction = nullptr;
+    QPushButton *expandPanel[3], *stopButton;
+    int maximized = -1;
+    QLineEdit *symbolFilter, *xrefSubject, *xrefPath;
+    QTreeWidget *symbols, *references;
+    QLabel *xrefStatus, *symbolStatus;
+    QPushButton *xrefSearch;
+    QTimer symbolTimer;
+    void setupWorkspace();
+    void adaptToolbar();
+    void finishOperation(QProcess *);
+    QWidget *buildSearch();
+    QWidget *buildProject();
+    QWidget *buildReferences();
+    void setupPanels();
+    void showPanel(Panel);
+    void updatePanels();
+    void focusSearch();
+    void refreshSymbols();
+    void resetReferences();
+    void stopQueries();
+    void clearResults();
+    void refreshIcons();
+    void connectNavigation(QTreeWidget *);
     QTimer searchTimer, draftTimer;
-    QJsonArray currentResults;
+    struct Hit {
+        int row, column, length;
+    };
+    QHash<QString, QList<Hit>> highlights;
+    quint64 highlightedRevision = 0;
+    void highlightPreview();
+    QLabel *editorStatus;
+    void updateEditorStatus();
     void run(const QStringList &, std::function<void(const QJsonObject &)>);
     QJsonObject discoveryCache;
     void discover(bool refresh = false);
     void chooseFileTypes(const QJsonObject &);
     void manageExcludedExtensions();
-    void indexProject();
+    void indexProject(bool rebuild = false);
     void cancelOperation();
     void search();
     void scheduleSearch();
